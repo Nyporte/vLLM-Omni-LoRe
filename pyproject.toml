@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vllm-omni-lore"
+version = "0.1.0"
+description = "LoRe: Low-Rank KV Cache Compression and Retrieval in Shot-Shared Subspaces, natively integrated into vLLM-Omni"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.6",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+serve = [
+    "vllm==0.34.0",
+    "vllm-omni==0.34.0",
+    "websockets>=14.0",
+    "pillow>=10.0",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+    "matplotlib>=3.9",
+]
+
+[project.scripts]
+lore-omni = "lore_omni.cli:main"
+
+[project.entry-points."vllm.general_plugins"]
+lore_omni = "lore_omni.plugin:register"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["E501"]
