@@ -10,7 +10,8 @@ Three policies share one interface so system benchmarks can swap them freely:
 Lifecycle under ``lore`` (deferred eviction encoding)::
 
     admit(t)  --> page t joins the OPEN segment (borrowed window slot, zero archive bytes)
-                  or the open segment is SEALED (keeps only its FP64 R_S) and t opens a new one
+                  or the open segment is SEALED (keeps only its FP64 R_S, parked on the
+                  archive device) and t opens a new one
     evict(p)  --> first eviction of a sealed segment fits B_S from R_S and releases R_S;
                   page p is projected straight from its window view into the archive
 
@@ -420,7 +421,7 @@ class ExactArchive(Archive):
         return self._store_dense.arena.storage_records()
 
 
-class SegmentState(str, enum.Enum):
+class SegmentState(enum.StrEnum):
     OPEN = "open"
     """Accumulating pages; all of them are resident in the window."""
     SEALED = "sealed"
@@ -527,6 +528,11 @@ class LoReArchive(Archive):
         )
         if segment.layout is SegmentLayout.DENSE:
             segment.spectrum = None  # no basis will ever be fitted
+        else:
+            # Only the open segment's R_S is updated on the compute device. A sealed one just
+            # waits for its basis fit, so it waits on the archive device: GPU QR state stays
+            # bounded by one segment however many short segments the window holds.
+            segment.spectrum = segment.spectrum.to(self.archive_device)
         if self._open is segment:
             self._open = None
         logger.debug(
@@ -543,7 +549,10 @@ class LoReArchive(Archive):
             return self._factored.basis(segment.basis_row, self.device)
         assert segment.spectrum is not None
         basis = fit_shared_basis(
-            segment.spectrum.factor, self.config.codec, self.solver, self._factored.storage_dtype
+            segment.spectrum.factor.to(self.device),
+            self.config.codec,
+            self.solver,
+            self._factored.storage_dtype,
         )
         segment.basis_row = self._factored.add_basis(segment.segment_id, basis)
         segment.spectrum = None  # release the FP64 R_S as soon as B_S exists

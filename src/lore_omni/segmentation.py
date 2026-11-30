@@ -36,7 +36,7 @@ __all__ = [
 _TINY = 1e-30
 
 
-class CutReason(str, enum.Enum):
+class CutReason(enum.StrEnum):
     """Why a page did or did not start a new segment."""
 
     STREAM_START = "stream_start"
@@ -98,6 +98,11 @@ class SegmentSpectrum:
 
     def tensors(self) -> tuple[Tensor, ...]:
         return (self.factor, self.energy, self.energy_sum, self.sq_norm)
+
+    def to(self, device: torch.device) -> SegmentSpectrum:
+        """The same statistic with every tensor on ``device``."""
+        factor, energy, energy_sum, sq_norm = (t.to(device) for t in self.tensors())
+        return SegmentSpectrum(factor, energy, energy_sum, sq_norm, self.num_tokens)
 
 
 @dataclass(frozen=True)

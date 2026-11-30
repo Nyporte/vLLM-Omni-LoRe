@@ -111,6 +111,27 @@ def test_deferred_encoding_over_220_units_keeps_gpu_memory_bounded(device: torch
             assert segment.spectrum is None
 
 
+def test_sealed_segments_park_qr_state_on_the_archive_device(device: torch.device) -> None:
+    """Many short shots inside a large window: only the open segment's R_S stays on the GPU."""
+    memory = _memory(window_pages=24)
+    stream = _stream(seed=7)
+    per_state = 2 * 4 * 2 * 32 * 64 * 8 + 3 * 2 * 4 * 2 * 8  # one-page R_S (k = 32 tokens) + scalars
+    host_peak = 0
+    for unit in range(40):
+        if unit % 2 == 0:
+            stream.new_shot()  # every other page cuts: up to 12 sealed segments wait inside the window
+        memory.append(stream.page(tokens=32))
+        qr = [r.tensor for r in memory.storage_records() if r.category is MemoryCategory.QR_STATE]
+        gpu_qr = sum(t.untyped_storage().nbytes() for t in qr if t.is_cuda)
+        host_qr = sum(t.untyped_storage().nbytes() for t in qr if not t.is_cuda)
+        assert gpu_qr <= 2 * per_state  # the open segment only (at most two pages so far)
+        host_peak = max(host_peak, host_qr)
+    assert host_peak > 4 * per_state  # sealed statistics really were parked, not dropped
+    segments = memory.archive.segments()  # type: ignore[attr-defined]
+    assert sum(s.state is SegmentState.ARCHIVED for s in segments) >= 4
+    assert memory.stats()["solver_cpu_fallbacks"] == 0  # parked R_S is fitted on the GPU, not by LAPACK
+
+
 @pytest.mark.parametrize("policy", list(MemoryPolicy))
 def test_policies_share_one_interface(device: torch.device, policy: MemoryPolicy) -> None:
     memory = _memory(policy, window_pages=6)

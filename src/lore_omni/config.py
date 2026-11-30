@@ -32,7 +32,7 @@ def dtype_size(dtype: torch.dtype) -> int:
     return torch.iinfo(dtype).bits // 8
 
 
-class MemoryPolicy(str, enum.Enum):
+class MemoryPolicy(enum.StrEnum):
     """What happens to pages once they leave the bounded GPU sliding window."""
 
     LORE = "lore"
@@ -45,7 +45,7 @@ class MemoryPolicy(str, enum.Enum):
     """No archive: evicted history is dropped."""
 
 
-class RetrievalMode(str, enum.Enum):
+class RetrievalMode(enum.StrEnum):
     """How archived frames are scored against a question."""
 
     CALIBRATED = "calibrated"

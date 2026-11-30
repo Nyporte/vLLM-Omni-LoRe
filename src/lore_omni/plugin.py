@@ -1,8 +1,11 @@
 """vLLM general-plugin entry point (``vllm.general_plugins``).
 
-Stage 1 ships only the framework-agnostic memory engine; the vLLM / vLLM-Omni
-runtime integration is registered here in Stage 2. Until then registration is
-a deliberate no-op so that installing this package never alters vLLM.
+Registration only *adds* vLLM-Omni pipeline topologies for Qwen3-VL and
+Qwen2.5-VL (see :mod:`lore_omni.serving.pipelines`). It patches nothing: LoRe
+attention is opt-in per engine through
+``worker_cls="lore_omni.serving.worker.LoReARWorker"`` and per request through
+``SamplingParams.extra_args["lore"]``. vLLM may call this in several processes
+and several times; it is idempotent.
 """
 
 from __future__ import annotations
@@ -14,4 +17,9 @@ logger = logging.getLogger(__name__)
 
 def register() -> None:
     """Called by vLLM when it loads general plugins."""
-    logger.debug("lore_omni plugin loaded: runtime integration is not enabled in this release")
+    try:
+        from .serving.pipelines import register_pipelines
+    except ImportError:  # vllm-omni is not installed: the memory engine still works standalone
+        logger.debug("lore_omni: vllm-omni unavailable, no pipelines registered")
+        return
+    register_pipelines()

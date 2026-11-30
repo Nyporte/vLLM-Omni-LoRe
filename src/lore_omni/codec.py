@@ -42,7 +42,7 @@ MIN_WEIGHT = 1e-12
 RESIDUAL_INDEX_DTYPE = torch.int16
 
 
-class SegmentLayout(str, enum.Enum):
+class SegmentLayout(enum.StrEnum):
     """Storage chosen for a closed segment."""
 
     FACTORED = "factored"

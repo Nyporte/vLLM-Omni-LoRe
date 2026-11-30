@@ -19,13 +19,14 @@ from torch import Tensor
 __all__ = ["ARCHIVE_CATEGORIES", "MemoryCategory", "MemoryLedger", "StorageRecord"]
 
 
-class MemoryCategory(str, enum.Enum):
+class MemoryCategory(enum.StrEnum):
     SINK = "sink"
     """Exact attention-sink tokens (GPU)."""
     WINDOW = "window"
     """Exact bounded sliding-window slot pool (GPU)."""
     QR_STATE = "qr_state"
-    """FP64 ``R_S`` statistics of the open segment and of closed segments awaiting their basis fit."""
+    """FP64 ``R_S`` statistics: the open segment's on the compute device, sealed segments awaiting
+    their basis fit on the archive device."""
     BASES = "bases"
     """Shot-shared orthonormal bases ``B_S^(K)``, ``B_S^(V)``."""
     COORDINATES = "coordinates"
