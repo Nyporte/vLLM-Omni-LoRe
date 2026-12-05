@@ -78,6 +78,11 @@ class ModelFamily(enum.StrEnum):
     QWEN3_VL = "qwen3_vl"
     QWEN2_5_VL = "qwen2_5_vl"
 
+    @property
+    def vision_alignment(self) -> int:
+        """Pixels per merged vision token edge (``patch_size * spatial_merge_size``) of the released models."""
+        return {ModelFamily.QWEN3_VL: 32, ModelFamily.QWEN2_5_VL: 28}[self]
+
 
 def _qwen3_unit_placeholder() -> str:
     """The prompt text vLLM expands into exactly one Qwen3-VL unit.

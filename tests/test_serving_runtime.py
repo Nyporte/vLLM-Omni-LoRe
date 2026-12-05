@@ -304,3 +304,34 @@ def test_runtime_rejects_protocol_violations(device):
     assert not disabled.enabled and not disabled.capturing
     with pytest.raises(RuntimeError, match="compiled"):
         disabled.create_session("s", SessionSpec())
+
+
+@pytest.mark.parametrize("policy", [MemoryPolicy.LORE, MemoryPolicy.EXACT_ARCHIVE, MemoryPolicy.WINDOW_ONLY])
+def test_session_summary_matches_the_full_stats(device, policy):
+    """The constant-size per-frame summary agrees with the full session statistics and ledger."""
+    runtime = make_runtime(device)
+    runtime.create_session(
+        "s", SessionSpec(policy=policy, window_pages=2, max_page_tokens=UNIT, key_rank=2, value_rank=2)
+    )
+    write_stream(runtime, Driver(runtime, Stream.random(SINK + 6 * UNIT, device)), 6)
+    summary = runtime.session_summary("s")
+    stats = runtime.session_stats("s")
+    ledger = stats["ledger"]
+    assert (
+        summary["num_pages"] == stats["num_pages"] == 6 and summary["position_end"] == stats["position_end"]
+    )
+    for key in (
+        "window_pages",
+        "archived_pages",
+        "compression_ratio",
+        "archive_bytes",
+        "gpu_bytes",
+        "cpu_bytes",
+    ):
+        assert summary[key] == ledger[key], key
+    assert summary["segments"] == len(stats["segments"])
+    assert summary["window_pages"] == 2
+    assert summary["archived_pages"] == (0 if policy is MemoryPolicy.WINDOW_ONLY else 4)
+    assert (summary["segments"] > 0) == (policy is MemoryPolicy.LORE)
+    with pytest.raises(KeyError, match="unknown LoRe session"):
+        runtime.session_summary("nope")

@@ -36,6 +36,16 @@ from .segmentation import CutReason, SegmentationEvent, SpectralSegmenter
 
 __version__ = "0.1.0"
 
+
+def __getattr__(name: str):
+    # The WebSocket client needs only ``websockets``; it is imported on first use.
+    if name in ("LoReWebSocketClient", "LoReStreamError"):
+        from . import client
+
+        return getattr(client, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 __all__ = [
     "Archive",
     "CodecConfig",
@@ -44,6 +54,8 @@ __all__ = [
     "KVBlock",
     "KVGeometry",
     "LoReArchive",
+    "LoReStreamError",
+    "LoReWebSocketClient",
     "MemoryCategory",
     "MemoryConfig",
     "MemoryLedger",

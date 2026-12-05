@@ -68,6 +68,24 @@ class LoReSession:
         while len(self.receipts) > self.max_receipts:
             self.receipts.popitem(last=False)
 
+    def summary(self) -> dict[str, Any]:
+        """Constant-size telemetry for per-frame acknowledgements (no page or segment lists)."""
+        memory = self.memory
+        ledger = memory.ledger()
+        archive = memory.archive
+        return {
+            "session_id": self.session_id,
+            "position_end": self.position_end,
+            "num_pages": memory.num_pages,
+            "window_pages": ledger.window_pages,
+            "archived_pages": ledger.archived_pages,
+            "segments": len(archive.segments()) if isinstance(archive, LoReArchive) else 0,
+            "compression_ratio": ledger.compression_ratio,
+            "archive_bytes": ledger.archive_bytes,
+            "gpu_bytes": ledger.gpu_bytes,
+            "cpu_bytes": ledger.cpu_bytes,
+        }
+
     def stats(self) -> dict[str, Any]:
         memory = self.memory
         trace = memory.segmentation_trace
@@ -186,6 +204,9 @@ class LoReRuntime:
 
     def session_stats(self, session_id: str) -> dict[str, Any]:
         return self._session(session_id).stats()
+
+    def session_summary(self, session_id: str) -> dict[str, Any]:
+        return self._session(session_id).summary()
 
     def receipt(self, session_id: str, op_id: str) -> dict[str, Any] | None:
         return self._session(session_id).receipts.get(op_id)

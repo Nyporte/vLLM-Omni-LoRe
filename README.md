@@ -8,6 +8,18 @@ Native integration of **LoRe: Low-Rank KV Cache Compression and Retrieval in Sho
 * **Stage 2** — `lore_omni.serving`: LoRe video sessions served by stock `vllm==0.34.0` / `vllm-omni==0.34.0`
   through their public extension points (no fork, no monkey-patching), verified end to end with
   Qwen3-VL-4B (and Qwen2.5-VL-7B).
+* **Stage 3** — `lore-omni serve` / `lore-omni demo` / `lore_omni.client`: a turnkey streaming video server
+  speaking vLLM-Omni's `/v1/video/chat/stream` WebSocket protocol, OpenAI chat completions on the same
+  engine, live LoRe telemetry over HTTP, and a WebSocket client SDK.
+
+## Quick start
+
+```bash
+pip install -e ".[serve]"
+lore-omni serve Qwen/Qwen3-VL-4B-Instruct --port 8000            # healthy once GET /health returns 200
+lore-omni demo clip.mp4 --url http://127.0.0.1:8000 \
+    -q "What is the hand holding?@15" -q "Summarize the video."   # QUESTION@SECONDS, or at the end
+```
 
 ## The streaming KV memory
 
@@ -115,6 +127,10 @@ left untouched.
 | `serving/runtime.py` | sessions, global M-RoPE clock, tagged requests, per-forward row map |
 | `serving/ops.py` | `SinkWrite`, `PageWrite`, `QueryFork` (attention, staging, answer cache, receipts) |
 | `serving/video.py`, `serving/engine.py` | frame pairing, PTS clock, chat-template cuts; async client API |
+| `serving/frames.py` | wire-frame decoding and page-budget fitting |
+| `serving/stream.py` | `WS /v1/video/chat/stream` handler, session registry |
+| `serving/app.py` | FastAPI app: lifespan, HTTP routes, OpenAI chat completions |
+| `client.py`, `demo.py`, `cli.py` | WebSocket client SDK, `lore-omni demo`, the `lore-omni` CLI |
 
 ### Verified results (RTX 4080 32 GB, `vllm==0.34.0`, `vllm-omni==0.34.0`, Qwen3-VL-4B-Instruct)
 
@@ -143,11 +159,92 @@ disables itself under that mode. The seam itself never writes a stock row (`test
 Archives store units in fixed slots of `SessionSpec.max_page_tokens`: size it to the model's unit
 (96 for Qwen3-VL at 216x384; the 128 default pads ~92-token units, giving 4.49x vs raw bytes instead of 5.74x).
 
+## Streaming video server (`lore-omni serve`)
+
+One process owns one `LoReOmniEngine` (stock `AsyncOmni` + the LoRe worker) and serves:
+
+| route | |
+|---|---|
+| `WS /v1/video/chat/stream` | vLLM-Omni's streaming video protocol, frames committed to a LoRe session |
+| `POST /v1/chat/completions` | OpenAI chat completions (text, base64 `data:` images, SSE streaming) on the stock, untagged path, co-scheduled with the sessions |
+| `GET /health`, `GET /v1/models` | liveness, model, LoRe runtime status (enabled, sessions, active requests / queries, answer-cache bytes) |
+| `GET /v1/lore/sessions` | live sessions (frames, units, queries, memory summary) and the worker runtime summary |
+| `GET /v1/lore/sessions/{id}/stats` | worker `MemoryLedger`, segmentation trace counts, segments, write latency, server counters |
+| `DELETE /v1/lore/sessions/{id}` | force-close a session; its WebSocket gets an `error` and is closed |
+
+The app is plain FastAPI over the engine's public client API, not a fork of vLLM-Omni's
+`api_server` (whose state setup is private and pipeline-specific). `serve` flags set engine arguments
+(`--max-model-len`, `--gpu-memory-utilization`, `--engine-arg KEY=VALUE`) and per-session defaults
+(`--default-policy`, `--window-pages`, `--max-page-tokens`, ranks, thresholds, `--top-k`, `--resize-max-edge`).
+
+### WebSocket protocol
+
+```text
+client -> {"type": "session.config", "policy": "lore", "window_pages": 12, "max_page_tokens": 96, "resize_max_edge": 384}
+server <- {"type": "session.ready", "session_id": "...", "spec": {...}, "frame": {"alignment": 32, ...}, "ignored_fields": []}
+client -> {"type": "video.frame", "data": "<base64 JPEG/PNG>", "frame_id": "f7", "pts_ms": 14000}
+server <- {"type": "video.frame.ack", "frame_id": "f7", "committed_unit": true, "num_pages": 4, "segments": 1,
+           "compression_ratio": 5.2, "gpu_bytes": ..., "cpu_bytes": ..., "frame_size": [224, 384], "ingest_ms": 210}
+client -> {"type": "video.query", "text": "...", "max_tokens": 64, "query_id": "q1"}
+server <- {"type": "response.start", "op_id": "query-9", "query_id": "q1"}
+server <- {"type": "response.text.delta", "op_id": "query-9", "query_id": "q1", "delta": "..."}
+server <- {"type": "response.text.done", "status": "completed", "text": "...", "receipt": {...}, "latency_s": ..., "first_token_s": ...}
+client -> {"type": "video.done"}
+server <- {"type": "session.done", "stats": {...}}
+```
+
+* `session.config` takes every `SessionSpec` field plus `resize_max_edge` and a default `max_tokens`;
+  vLLM-Omni's frame-buffer fields (`num_frames`, `max_frames`, EVS, ...) are accepted, ignored and listed in
+  `ignored_fields`; anything else is rejected.
+* Frames are decoded off the event loop and fitted to the session's page: the largest aspect-preserving
+  size on the model's vision grid (32 px for Qwen3-VL, 28 px for Qwen2.5-VL) whose unit fits
+  `max_page_tokens` (12 tokens are reserved for the vision markers and the Qwen3-VL timestamp), so any
+  camera resolution works and the worker never sees an oversized unit. `pts_ms` defaults to the
+  server's arrival clock.
+* Every frame is acknowledged; the memory figures come from a constant-size worker RPC issued only
+  when a unit is committed. Bad frames, bad queries and unknown messages get an `error` (with
+  `frame_id` / `query_id`) and the session goes on.
+* Questions are forks (memory is untouched) and stream while frames keep arriving; a new
+  `video.query` interrupts the active one (`status: "interrupted"`), as in vLLM-Omni.
+* However a session ends (`video.done`, disconnect, idle timeout, `DELETE`, shutdown, error), the
+  active question is aborted, an in-flight write is aborted or completed, and only then is the session
+  closed on the worker — a tagged request can never reach a closed session.
+
+### Python client
+
+```python
+from lore_omni.client import LoReWebSocketClient
+
+async with await LoReWebSocketClient.connect("ws://127.0.0.1:8000", policy="lore", window_pages=12) as client:
+    for rgb, pts in frames:                                 # uint8 RGB arrays, PIL images or JPEG/PNG bytes
+        ack = await client.send_frame(rgb, pts_ms=pts * 1e3)
+    answer = client.query("What is the hand reaching for?", max_tokens=32)
+    async for delta in answer:
+        print(delta, end="", flush=True)
+    print((await answer)["receipt"]["retrieval_ms"])
+    stats = await client.close()                            # session.done statistics
+```
+
+The client needs only `websockets` and Pillow (`pip install -e ".[client]"`).
+
+### Verified live (RTX 4080, Qwen3-VL-4B-Instruct, `tests/test_server_live.py`)
+
+`lore-omni serve` on an ephemeral port: `/health`, a stock chat completion (no LoRe forward),
+`sample_203` streamed at 0.5 FPS over the WebSocket with `window_pages=4` (38 frames -> 19 units of
+224x384, 15 archived in 5 segments, 37.6 MiB archive at 5.21x vs raw bf16 KV, 7.9 s to ingest) with a
+chat completion served mid-stream, three streamed answers with 36-layer receipts (`CDC`, truth `ADC`,
+first token 0.11 s), live `/stats`, a clean close to 0 sessions and 0 answer-cache bytes, a session
+abandoned mid-answer and one force-closed by `DELETE` (both released), `lore-omni demo` end to end, and
+a graceful Ctrl-C shutdown (exit 0).
+
 ## Tests
 
 ```bash
-pytest -v   # requires a CUDA GPU
+pytest -v   # requires a CUDA GPU; model-backed tests also need Qwen3-VL-4B / sample_203 (see tests/streamingbench.py)
 ```
+
+`tests/test_server.py` drives the server, client SDK and CLI over a fake Stage-0 engine (seconds);
+`tests/test_server_live.py` spawns the real `lore-omni serve`.
 
 GPU micro-benchmarks (ingestion, scoring, reconstruction latency, compression) are printed in the
 pytest terminal summary.

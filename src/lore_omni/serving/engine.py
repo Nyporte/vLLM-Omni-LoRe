@@ -44,6 +44,7 @@ __all__ = [
     "LoReOmniEngine",
     "LoReVideoSession",
     "lore_engine_args",
+    "request_output",
 ]
 
 logger = logging.getLogger(__name__)
@@ -72,9 +73,13 @@ def lore_engine_args(**overrides: Any) -> dict[str, Any]:
     return args
 
 
+def request_output(output: Any) -> Any:
+    """The vLLM ``RequestOutput`` of one ``AsyncOmni.generate`` item (unwraps ``OmniRequestOutput``)."""
+    return getattr(output, "request_output", None) or output
+
+
 def _first_completion(output: Any) -> Any:
-    request_output = getattr(output, "request_output", None) or output
-    return request_output.outputs[0]
+    return request_output(output).outputs[0]
 
 
 @dataclass
@@ -112,6 +117,8 @@ class AnswerStream:
         self._result: Answer | None = None
         self._deltas: asyncio.Queue[str | None] = asyncio.Queue()
         self._task = asyncio.get_running_loop().create_task(self._pump(outputs))
+        session._answers.add(self)
+        self._task.add_done_callback(lambda _: session._answers.discard(self))
 
     async def _pump(self, outputs: AsyncIterator[Any]) -> None:
         try:
@@ -144,6 +151,16 @@ class AnswerStream:
     def __await__(self) -> Generator[Any, None, Answer]:
         return self.result().__await__()
 
+    @property
+    def done(self) -> bool:
+        """Whether generation has ended (finished, failed or aborted)."""
+        return self._task.done()
+
+    @property
+    def text(self) -> str:
+        """Text generated so far."""
+        return self._text
+
     async def aclose(self) -> None:
         """Abort the question (vLLM aborts the request; the worker frees its answer cache)."""
         self._task.cancel()
@@ -154,9 +171,14 @@ class AnswerStream:
 class LoReOmniEngine:
     """An :class:`AsyncOmni` engine whose Stage-0 worker hosts LoRe sessions."""
 
-    def __init__(self, omni: Any, prompts: QwenVLPrompts) -> None:
+    def __init__(
+        self, omni: Any, prompts: QwenVLPrompts, *, model: str = "", vision_alignment: int | None = None
+    ) -> None:
         self.omni = omni
         self.prompts = prompts
+        self.model = model
+        self.vision_alignment = vision_alignment or prompts.family.vision_alignment
+        """Frame edge granularity, in pixels, of one merged vision token (``patch_size * merge_size``)."""
         self._request_ids = itertools.count()
 
     @classmethod
@@ -169,11 +191,14 @@ class LoReOmniEngine:
 
         # vLLM loads general plugins in engine processes only; the client resolves the topology first.
         register_pipelines()
-        family = ModelFamily(AutoConfig.from_pretrained(model).model_type)
+        hf_config = AutoConfig.from_pretrained(model)
+        family = ModelFamily(hf_config.model_type)
+        vision = hf_config.vision_config
+        alignment = vision.patch_size * vision.spatial_merge_size
         omni = AsyncOmni(model=model, **lore_engine_args(**engine_args))
         try:
             tokenizer = await omni.get_tokenizer()
-            engine = cls(omni, QwenVLPrompts(tokenizer, family))
+            engine = cls(omni, QwenVLPrompts(tokenizer, family), model=model, vision_alignment=alignment)
             status = await engine.runtime_stats()
         except BaseException:
             omni.shutdown()
@@ -235,6 +260,7 @@ class LoReVideoSession:
         self.frames = FramePairer()
         self._ops = itertools.count()
         self._writes = asyncio.Lock()
+        self._answers: set[AnswerStream] = set()
         self.closed = False
 
     def _op(self, op: LoReOp) -> LoReRequest:
@@ -244,6 +270,8 @@ class LoReVideoSession:
         # Writes advance the session clock: one at a time, in stream order.
         params = SamplingParams(max_tokens=1, temperature=0.0, detokenize=False)
         async with self._writes:
+            # Re-checked under the lock: a write must never reach the worker after ``close``.
+            self._check_open()
             async for _ in self.engine.submit(prompt, self._op(op), params):
                 pass
 
@@ -287,15 +315,27 @@ class LoReVideoSession:
         stats["frames"] = {"received": self.frames.frames, "pending": self.frames.pending is not None}
         return stats
 
+    async def summary(self) -> dict[str, Any]:
+        """Constant-size memory telemetry: pages, segments, compression ratio, GPU / CPU bytes."""
+        return await self.engine.rpc("lore_session_summary", self.session_id)
+
     async def ledger(self) -> dict[str, Any]:
         """Byte ledger of the session's memory, by category and device."""
         return (await self.engine.rpc("lore_session_stats", self.session_id))["ledger"]
 
     async def close(self) -> dict[str, Any]:
+        """Abort in-flight questions, let an in-flight write finish, then drop the session on the worker.
+
+        The order matters: a tagged request reaching the worker after its session
+        is gone would be rejected inside vLLM's scheduler step. Idempotent.
+        """
         if self.closed:
             return {"session_id": self.session_id, "released_requests": 0}
-        self.closed = True
-        return await self.engine.rpc("lore_close_session", self.session_id)
+        self.closed = True  # no new writes or questions from here on
+        for answer in list(self._answers):
+            await answer.aclose()
+        async with self._writes:
+            return await self.engine.rpc("lore_close_session", self.session_id)
 
     def _check_open(self) -> None:
         if self.closed:

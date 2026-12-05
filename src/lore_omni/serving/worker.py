@@ -34,6 +34,9 @@ class LoReARWorker(GPUARWorker):
     def lore_session_stats(self, session_id: str) -> dict[str, Any]:
         return self.lore.session_stats(session_id)
 
+    def lore_session_summary(self, session_id: str) -> dict[str, Any]:
+        return self.lore.session_summary(session_id)
+
     def lore_receipt(self, session_id: str, op_id: str) -> dict[str, Any] | None:
         return self.lore.receipt(session_id, op_id)
 

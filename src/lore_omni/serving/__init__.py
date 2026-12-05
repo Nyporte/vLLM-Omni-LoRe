@@ -17,7 +17,9 @@ decoder ``rotary_emb``/``attn``  :mod:`.attention` wrappers (composition, like L
 
 Worker-side state lives in :mod:`.runtime` (sessions, the per-forward step) and
 :mod:`.ops` (prefix / ingest / query attention). The client lives in
-:mod:`.engine` and :mod:`.video`. Importing this package does not import vLLM.
+:mod:`.engine` and :mod:`.video`; the ``lore-omni serve`` application in :mod:`.app`
+(HTTP), :mod:`.stream` (``WS /v1/video/chat/stream``) and :mod:`.frames`.
+Importing this package does not import vLLM.
 """
 
 from .protocol import EXTRA_ARGS_KEY, LoReOp, LoReRequest, SessionSpec
