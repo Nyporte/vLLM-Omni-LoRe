@@ -1,0 +1,211 @@
+{
+ "benchmark": "endurance",
+ "stream": {
+  "source": "ego",
+  "video_id": "9198b9a4-8d8f-4ba6-9924-4c86982d890a",
+  "path": "/home/entropy/Data/Datasets/RVS/ego/videos/9198b9a4-8d8f-4ba6-9924-4c86982d890a.mp4",
+  "frames": 1800,
+  "units": 900,
+  "duration_s": 3598.0,
+  "sample_fps": 0.5,
+  "source_size_hw": [
+   1080,
+   1920
+  ],
+  "frame_size_hw": [
+   224,
+   384
+  ]
+ },
+ "environment": {
+  "date_utc": "2026-12-07T23:55:56+00:00",
+  "gpu": "NVIDIA GeForce RTX 4080",
+  "gpu_memory_bytes": 33761132544,
+  "gpu_capability": "8.9",
+  "cuda_runtime": "13.0",
+  "torch": "2.14.0+cu130",
+  "vllm": "0.34.0",
+  "vllm_omni": "0.34.0",
+  "transformers": "5.22.2",
+  "vllm_omni_lore": "0.1.0",
+  "python": "3.12.3",
+  "platform": "Linux-7.0.0-42-generic-x86_64-with-glibc2.39",
+  "cpu": "x86_64",
+  "cpu_count": 16,
+  "host_memory_bytes": 32733986816,
+  "model": "Qwen3-VL-4B-Instruct"
+ },
+ "system": "stock",
+ "engine": "AsyncOmni (stock vLLM-Omni AR worker)",
+ "gpu_memory_utilization": 0.45,
+ "engine_args": {
+  "max_model_len": -1,
+  "enable_chunked_prefill": true,
+  "max_num_batched_tokens": 8192,
+  "enable_prefix_caching": false,
+  "enforce_eager": true
+ },
+ "kv_bytes_per_token": 147456,
+ "kv_block_tokens": 64,
+ "kv_pool_tokens": 24575,
+ "kv_pool_gib_logged": 3.37,
+ "max_model_len_resolved": 24512,
+ "max_model_len_client_config": 24512,
+ "tokens_per_minute_fit": 1409.340954274354,
+ "context_wall_minutes": 17.392526574678882,
+ "probes": [
+  {
+   "minute": 1,
+   "units": 15,
+   "question": "Summarize what has happened in the video so far.",
+   "status": "ok",
+   "prompt_tokens": 1412,
+   "kv_bytes": 208207872,
+   "kv_bytes_paged": 217055232,
+   "first_token_s": 0.14653934400121216,
+   "latency_s": 0.581938094997895,
+   "output_tokens": 32,
+   "answer": "The video shows a person preparing food in a kitchen. They begin by chopping onions on a wooden cutting board, using a large knife. The kitchen is well-l",
+   "host_mem_available_before": 23769403392,
+   "gpu_used_bytes_device": 14172356608
+  },
+  {
+   "minute": 2,
+   "units": 30,
+   "question": "Summarize what has happened in the video so far.",
+   "status": "ok",
+   "prompt_tokens": 2812,
+   "kv_bytes": 414646272,
+   "kv_bytes_paged": 415236096,
+   "first_token_s": 0.21975788000054308,
+   "latency_s": 0.6659592270007124,
+   "output_tokens": 32,
+   "answer": "In the video, a person is preparing ingredients in a kitchen. They start by chopping an onion on a wooden cutting board, then move on to slicing a red",
+   "host_mem_available_before": 23688826880,
+   "gpu_used_bytes_device": 14327545856
+  },
+  {
+   "minute": 4,
+   "units": 60,
+   "question": "Summarize what has happened in the video so far.",
+   "status": "ok",
+   "prompt_tokens": 5632,
+   "kv_bytes": 830472192,
+   "kv_bytes_paged": 830472192,
+   "first_token_s": 0.48095584900147514,
+   "latency_s": 0.9449559840031725,
+   "output_tokens": 32,
+   "answer": "The video begins with a person preparing ingredients in a kitchen. They start by chopping onions on a wooden cutting board, then move on to slicing and dicing a",
+   "host_mem_available_before": 23673864192,
+   "gpu_used_bytes_device": 14730199040
+  },
+  {
+   "minute": 6,
+   "units": 90,
+   "question": "What task is being performed with vegetables?",
+   "status": "ok",
+   "prompt_tokens": 8448,
+   "kv_bytes": 1245708288,
+   "kv_bytes_paged": 1245708288,
+   "first_token_s": 0.7246887180008343,
+   "latency_s": 1.2073063349998847,
+   "output_tokens": 32,
+   "answer": "The person is chopping vegetables, including onions, tomatoes, and bell peppers, on a wooden cutting board. They are also preparing a mixture of chopped vegetables and spices",
+   "host_mem_available_before": 23645724672,
+   "gpu_used_bytes_device": 15288041472
+  },
+  {
+   "minute": 8,
+   "units": 120,
+   "question": "What task is being performed with vegetables?",
+   "status": "ok",
+   "prompt_tokens": 11268,
+   "kv_bytes": 1661534208,
+   "kv_bytes_paged": 1670381568,
+   "first_token_s": 0.992157477998262,
+   "latency_s": 1.4944667979980295,
+   "output_tokens": 32,
+   "answer": "The person is chopping vegetables, including onions, tomatoes, and bell peppers, on a wooden cutting board. They are also preparing a mixture of chopped vegetables and spices",
+   "host_mem_available_before": 23616966656,
+   "gpu_used_bytes_device": 15288041472
+  },
+  {
+   "minute": 10,
+   "units": 150,
+   "question": "What is the location in the video clip?",
+   "status": "ok",
+   "prompt_tokens": 14089,
+   "kv_bytes": 2077507584,
+   "kv_bytes_paged": 2085617664,
+   "first_token_s": 1.309962108000036,
+   "latency_s": 1.4602034620002087,
+   "output_tokens": 10,
+   "answer": "The video clip is set in a kitchen.",
+   "host_mem_available_before": 23615868928,
+   "gpu_used_bytes_device": 15288041472
+  },
+  {
+   "minute": 15,
+   "units": 225,
+   "question": "What setting is shown in this video clip?",
+   "status": "ok",
+   "prompt_tokens": 21139,
+   "kv_bytes": 3117072384,
+   "kv_bytes_paged": 3123707904,
+   "first_token_s": 2.4282623620019876,
+   "latency_s": 3.000758443999075,
+   "output_tokens": 32,
+   "answer": "The video clip is set in a kitchen, where a person is preparing food. The kitchen is equipped with various cooking utensils, ingredients, and appliances, including",
+   "host_mem_available_before": 23576281088,
+   "gpu_used_bytes_device": 15302721536
+  },
+  {
+   "minute": 20,
+   "units": 300,
+   "question": "What is the setting of the latest video frame?",
+   "status": "failed",
+   "error": "VLLMValidationError: The decoder prompt (length 28240) is longer than the maximum model length of 24512. Make sure that `max_model_len` is no smaller than the number of text tokens plus multimodal tokens. For image inputs, the number of image tokens depends on the number of images, and possibly their aspect ratios as well."
+  },
+  {
+   "minute": 25,
+   "units": 375,
+   "question": "Describe the setting shown in the video clip.",
+   "status": "failed",
+   "error": "VLLMValidationError: The decoder prompt (length 35364) is longer than the maximum model length of 24512. Make sure that `max_model_len` is no smaller than the number of text tokens plus multimodal tokens. For image inputs, the number of image tokens depends on the number of images, and possibly their aspect ratios as well."
+  },
+  {
+   "minute": 30,
+   "units": 450,
+   "question": "What setting is portrayed in the latest clip?",
+   "status": "failed",
+   "error": "VLLMValidationError: The decoder prompt (length 42489) is longer than the maximum model length of 24512. Make sure that `max_model_len` is no smaller than the number of text tokens plus multimodal tokens. For image inputs, the number of image tokens depends on the number of images, and possibly their aspect ratios as well."
+  },
+  {
+   "minute": 40,
+   "units": 600,
+   "question": "What is the setting of this scene?",
+   "status": "failed",
+   "error": "VLLMValidationError: The decoder prompt (length 56738) is longer than the maximum model length of 24512. Make sure that `max_model_len` is no smaller than the number of text tokens plus multimodal tokens. For image inputs, the number of image tokens depends on the number of images, and possibly their aspect ratios as well."
+  },
+  {
+   "minute": 50,
+   "units": 750,
+   "question": "What's the setting of the video clip?",
+   "status": "failed",
+   "error": "VLLMValidationError: The decoder prompt (length 70989) is longer than the maximum model length of 24512. Make sure that `max_model_len` is no smaller than the number of text tokens plus multimodal tokens. For image inputs, the number of image tokens depends on the number of images, and possibly their aspect ratios as well."
+  },
+  {
+   "minute": 60,
+   "units": 900,
+   "question": "What is the setting of the video clip?",
+   "status": "failed",
+   "error": "VLLMValidationError: The decoder prompt (length 85239) is longer than the maximum model length of 24512. Make sure that `max_model_len` is no smaller than the number of text tokens plus multimodal tokens. For image inputs, the number of image tokens depends on the number of images, and possibly their aspect ratios as well."
+  }
+ ],
+ "engine_log_matches": [
+  "KV cache size: 24,575 tokens",
+  "max_model_len from 25408 to 24512",
+  "(3.37 GiB GPU left for the KV cache"
+ ],
+ "websocket_buffer_note": "vllm_omni.entrypoints.openai.video_stream_base.StreamingVideoSessionConfig: max_frames default 50 (le=256), num_frames default 4 (le=128); oldest frames are dropped FIFO"
+}

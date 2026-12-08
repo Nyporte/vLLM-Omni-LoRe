@@ -1,0 +1,262 @@
+{
+ "rule": "videos with >= 3 Prior questions and last question >= 180 s, sorted by (Prior desc, last question time desc, sample id), top 17, plus sample_203",
+ "csv": "Real_Time_Visual_Understanding.csv",
+ "eligible_videos": 25,
+ "videos": [
+  {
+   "sample": 42,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_42/video.mp4",
+   "questions": 5,
+   "prior_questions": 5,
+   "last_cutoff_s": 385.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_42_1",
+    "Real-Time Visual Understanding_sample_42_2",
+    "Real-Time Visual Understanding_sample_42_3",
+    "Real-Time Visual Understanding_sample_42_5",
+    "Real-Time Visual Understanding_sample_42_4"
+   ]
+  },
+  {
+   "sample": 245,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_245/video.mp4",
+   "questions": 5,
+   "prior_questions": 4,
+   "last_cutoff_s": 556.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_245_1",
+    "Real-Time Visual Understanding_sample_245_2",
+    "Real-Time Visual Understanding_sample_245_3",
+    "Real-Time Visual Understanding_sample_245_4",
+    "Real-Time Visual Understanding_sample_245_5"
+   ]
+  },
+  {
+   "sample": 472,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_472/video.mp4",
+   "questions": 5,
+   "prior_questions": 4,
+   "last_cutoff_s": 509.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_472_1",
+    "Real-Time Visual Understanding_sample_472_2",
+    "Real-Time Visual Understanding_sample_472_4",
+    "Real-Time Visual Understanding_sample_472_3",
+    "Real-Time Visual Understanding_sample_472_5"
+   ]
+  },
+  {
+   "sample": 482,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_482/video.mp4",
+   "questions": 5,
+   "prior_questions": 4,
+   "last_cutoff_s": 255.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_482_1",
+    "Real-Time Visual Understanding_sample_482_2",
+    "Real-Time Visual Understanding_sample_482_3",
+    "Real-Time Visual Understanding_sample_482_4",
+    "Real-Time Visual Understanding_sample_482_5"
+   ]
+  },
+  {
+   "sample": 162,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_162/video.mp4",
+   "questions": 5,
+   "prior_questions": 4,
+   "last_cutoff_s": 191.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_162_1",
+    "Real-Time Visual Understanding_sample_162_2",
+    "Real-Time Visual Understanding_sample_162_3",
+    "Real-Time Visual Understanding_sample_162_4",
+    "Real-Time Visual Understanding_sample_162_5"
+   ]
+  },
+  {
+   "sample": 199,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_199/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 972.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_199_1",
+    "Real-Time Visual Understanding_sample_199_2",
+    "Real-Time Visual Understanding_sample_199_3",
+    "Real-Time Visual Understanding_sample_199_4",
+    "Real-Time Visual Understanding_sample_199_5"
+   ]
+  },
+  {
+   "sample": 449,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_449/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 958.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_449_1",
+    "Real-Time Visual Understanding_sample_449_2",
+    "Real-Time Visual Understanding_sample_449_3",
+    "Real-Time Visual Understanding_sample_449_4",
+    "Real-Time Visual Understanding_sample_449_5"
+   ]
+  },
+  {
+   "sample": 190,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_190/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 951.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_190_1",
+    "Real-Time Visual Understanding_sample_190_2",
+    "Real-Time Visual Understanding_sample_190_3",
+    "Real-Time Visual Understanding_sample_190_4",
+    "Real-Time Visual Understanding_sample_190_5"
+   ]
+  },
+  {
+   "sample": 109,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_109/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 743.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_109_1",
+    "Real-Time Visual Understanding_sample_109_2",
+    "Real-Time Visual Understanding_sample_109_3",
+    "Real-Time Visual Understanding_sample_109_4",
+    "Real-Time Visual Understanding_sample_109_5"
+   ]
+  },
+  {
+   "sample": 107,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_107/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 734.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_107_1",
+    "Real-Time Visual Understanding_sample_107_2",
+    "Real-Time Visual Understanding_sample_107_3",
+    "Real-Time Visual Understanding_sample_107_4",
+    "Real-Time Visual Understanding_sample_107_5"
+   ]
+  },
+  {
+   "sample": 197,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_197/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 709.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_197_1",
+    "Real-Time Visual Understanding_sample_197_2",
+    "Real-Time Visual Understanding_sample_197_3",
+    "Real-Time Visual Understanding_sample_197_4",
+    "Real-Time Visual Understanding_sample_197_5"
+   ]
+  },
+  {
+   "sample": 437,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_437/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 645.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_437_1",
+    "Real-Time Visual Understanding_sample_437_2",
+    "Real-Time Visual Understanding_sample_437_3",
+    "Real-Time Visual Understanding_sample_437_4",
+    "Real-Time Visual Understanding_sample_437_5"
+   ]
+  },
+  {
+   "sample": 227,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_227/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 633.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_227_1",
+    "Real-Time Visual Understanding_sample_227_2",
+    "Real-Time Visual Understanding_sample_227_3",
+    "Real-Time Visual Understanding_sample_227_4",
+    "Real-Time Visual Understanding_sample_227_5"
+   ]
+  },
+  {
+   "sample": 322,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_322/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 605.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_322_1",
+    "Real-Time Visual Understanding_sample_322_2",
+    "Real-Time Visual Understanding_sample_322_3",
+    "Real-Time Visual Understanding_sample_322_5",
+    "Real-Time Visual Understanding_sample_322_4"
+   ]
+  },
+  {
+   "sample": 241,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_241/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 593.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_241_1",
+    "Real-Time Visual Understanding_sample_241_2",
+    "Real-Time Visual Understanding_sample_241_3",
+    "Real-Time Visual Understanding_sample_241_4",
+    "Real-Time Visual Understanding_sample_241_5"
+   ]
+  },
+  {
+   "sample": 248,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_248/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 559.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_248_1",
+    "Real-Time Visual Understanding_sample_248_2",
+    "Real-Time Visual Understanding_sample_248_3",
+    "Real-Time Visual Understanding_sample_248_4",
+    "Real-Time Visual Understanding_sample_248_5"
+   ]
+  },
+  {
+   "sample": 490,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_490/video.mp4",
+   "questions": 5,
+   "prior_questions": 3,
+   "last_cutoff_s": 541.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_490_1",
+    "Real-Time Visual Understanding_sample_490_2",
+    "Real-Time Visual Understanding_sample_490_3",
+    "Real-Time Visual Understanding_sample_490_4",
+    "Real-Time Visual Understanding_sample_490_5"
+   ]
+  },
+  {
+   "sample": 203,
+   "path": "/home/entropy/Data/Datasets/StreamingBench/real_time_visual/sample_203/video.mp4",
+   "questions": 5,
+   "prior_questions": 2,
+   "last_cutoff_s": 141.0,
+   "question_ids": [
+    "Real-Time Visual Understanding_sample_203_1",
+    "Real-Time Visual Understanding_sample_203_2",
+    "Real-Time Visual Understanding_sample_203_3",
+    "Real-Time Visual Understanding_sample_203_4",
+    "Real-Time Visual Understanding_sample_203_5"
+   ]
+  }
+ ],
+ "total_questions": 90,
+ "prior_questions": 59,
+ "streamed_seconds": 10680.0
+}
