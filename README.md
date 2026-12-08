@@ -1,250 +1,278 @@
 # vLLM-Omni-LoRe
 
-Native integration of **LoRe: Low-Rank KV Cache Compression and Retrieval in Shot-Shared Subspaces for Streaming Video Question-Answering** into **vLLM-Omni**.
+**Hour-long streaming video question answering on one GPU, built on stock vLLM-Omni.**
 
-## Status
+`vllm-omni-lore` integrates **LoRe** (*Low-Rank KV Cache Compression and Retrieval in Shot-Shared
+Subspaces for Streaming Video Question-Answering*) natively into **`vllm==0.34.0`** and
+**`vllm-omni==0.34.0`**. The KV cache of a live video stream is split into three parts:
 
-* **Stage 1** — `lore_omni`: a framework-agnostic, GPU-accelerated streaming KV memory engine implementing all three LoRe pillars, with a GPU test suite.
-* **Stage 2** — `lore_omni.serving`: LoRe video sessions served by stock `vllm==0.34.0` / `vllm-omni==0.34.0`
-  through their public extension points (no fork, no monkey-patching), verified end to end with
-  Qwen3-VL-4B (and Qwen2.5-VL-7B).
-* **Stage 3** — `lore-omni serve` / `lore-omni demo` / `lore_omni.client`: a turnkey streaming video server
-  speaking vLLM-Omni's `/v1/video/chat/stream` WebSocket protocol, OpenAI chat completions on the same
-  engine, live LoRe telemetry over HTTP, and a WebSocket client SDK.
+* an exact attention **sink**;
+* a bounded, exact **GPU window**;
+* a compressed **shot-shared low-rank archive** in host RAM, from which each decoder layer
+  retrieves the units its own queries need.
 
-## Quick start
+It uses only public extension points (a plugin, a worker class, a model-runner subclass and two
+composition wrappers), with no fork and no monkey-patching. Requests without a LoRe tag run exactly
+as on a stock engine.
+
+## Headline results
+
+Measured on an RTX 4080 (32 GB) with Qwen3-VL-4B-Instruct (BF16), 0.5 FPS, 224×384 frames. Full
+methodology and every table are in
+**[`benchmarks/results/BENCHMARK_REPORT.md`](benchmarks/results/BENCHMARK_REPORT.md)**.
+
+**After a 60-minute stream (RVS-Ego, 900 units)**
+
+| | stock vLLM-Omni (growing context) | `exact_archive` | **LoRe** |
+|---|---|---|---|
+| GPU memory for the history | 11.71 GiB of KV, at 0.90 GPU share | 216 MiB | **288 MiB** |
+| host RAM | 0 | 12,413 MiB | **1,988 MiB** |
+| archive vs raw BF16 KV | (n/a) | 0.96× | **6.02×** |
+| TTFT at 60 min | 22.96 s | 0.226 s | **0.488 s** |
+| at the LoRe engine's 0.45 GPU share | **rejected after 17.4 min** (context wall) | runs the hour | runs the hour |
+
+* **Bounded GPU, full history.** LoRe keeps all 900 units with flat GPU memory. Its archive is
+  **6.26× smaller** than the uncompressed archive (1,955 MiB vs 12,247 MiB).
+* **Interactive answers at the hour mark.** TTFT is **47× lower** than stock's re-prefill of the
+  whole history (0.49 s vs 22.96 s).
+* **Ingest stays inside real time.** LoRe takes p50 483 ms per 2-frame unit (max 628 ms), against
+  a 4,000 ms real-time budget at 0.5 FPS.
+
+![Memory scaling over the 1-hour stream](benchmarks/results/memory_scaling_1h.png)
+
+**StreamingBench real-time visual understanding (18 videos, 90 questions)**
+
+| condition | accuracy | Prior (59) | Concurrent (31) | mean archive per video | vs raw |
+|---|---|---|---|---|---|
+| `stock_recent` (latest 48 s, stock engine) | 76.7% | 74.6% | 80.6% | (none) | (n/a) |
+| `window_only` (48 s window) | 73.3% | 72.9% | 74.2% | 0 | (n/a) |
+| `exact_archive` | 76.7% | 74.6% | 80.6% | 1,887 MiB | 0.95× |
+| **`lore`** | **75.6%** | 72.9% | 80.6% | **326 MiB** | **5.51×** |
+
+`lore` gives the same answer as `exact_archive` on **85 of 90** questions, with a **5.79× smaller**
+archive. All four conditions lie within 3 questions of each other. The exact McNemar p-values range
+from 0.45 to 1.00, so the accuracy differences are not statistically meaningful at this sample
+size, and the run does **not** show that archive retrieval beats a recent-frames window on this
+track.
+
+![StreamingBench comparison](benchmarks/results/streamingbench_comparison.png)
+
+**The trade-offs are also measured.**
+
+* LoRe ingests 5–8× slower than `exact_archive`. The cost correlates (r = 0.79) with FP64 cuSOLVER
+  fallbacks to CPU.
+* Calibrated retrieval grows with archive size: 45.5 ms at 59 candidates, 276.6 ms at 884.
+
+See [*Where LoRe wins, and what it costs*](benchmarks/results/BENCHMARK_REPORT.md#where-lore-wins-and-what-it-costs).
+
+## Quickstart
 
 ```bash
-pip install -e ".[serve]"
-lore-omni serve Qwen/Qwen3-VL-4B-Instruct --port 8000            # healthy once GET /health returns 200
+git clone <this repository> && cd vllm-omni-lore
+pip install -e ".[serve]"           # vllm==0.34.0, vllm-omni==0.34.0, FastAPI, uvicorn, PyAV, ...
+# pip install -e ".[client]"        # WebSocket client only (websockets, Pillow, NumPy)
+# pip install -e ".[dev]"           # pytest, httpx, ruff, matplotlib
+```
+
+### 1. Serve
+
+```bash
+lore-omni serve Qwen/Qwen3-VL-4B-Instruct --port 8000 \
+    --gpu-memory-utilization 0.6 --window-pages 12 --max-page-tokens 96 --resize-max-edge 384
+curl -s localhost:8000/health        # 200 + LoRe runtime status once the engine is up
+```
+
+One process owns one engine and serves these routes:
+
+| route | purpose |
+|---|---|
+| `WS /v1/video/chat/stream` | vLLM-Omni's streaming video protocol, backed by a LoRe session instead of a 50-frame buffer |
+| `POST /v1/chat/completions` | OpenAI chat completions (text, base64 images, SSE), on the stock untagged path of the same engine |
+| `GET /health`, `GET /v1/models` | liveness, model, LoRe runtime status |
+| `GET /v1/lore/sessions`, `GET /v1/lore/sessions/{id}/stats` | live sessions; per-session ledger, segmentation and latency |
+| `DELETE /v1/lore/sessions/{id}` | force-close a session |
+
+Useful flags (`lore-omni serve --help` lists all of them):
+
+* **Engine:** `--max-model-len`, `--gpu-memory-utilization`, `--max-num-seqs`, `--dtype`,
+  `--engine-arg KEY=VALUE`.
+* **Session defaults:** `--default-policy {lore,exact_archive,window_only}`, `--window-pages`,
+  `--max-page-tokens`, `--key-rank`, `--value-rank`, `--excess-threshold`, `--drift-threshold`,
+  `--top-k`, `--token-budget`, `--archive-device`, `--resize-max-edge`, `--default-max-tokens`.
+
+Size `--max-page-tokens` to the model's unit. The benchmarks use 96 for Qwen3-VL at 224×384 (about
+94 tokens per unit). Larger slots pad every archived unit.
+
+### 2. Stream a video file
+
+```bash
 lore-omni demo clip.mp4 --url http://127.0.0.1:8000 \
     -q "What is the hand holding?@15" -q "Summarize the video."   # QUESTION@SECONDS, or at the end
 ```
 
-## The streaming KV memory
+The demo prints live progress for each committed unit (window and archived units, segments,
+compression ratio, GPU and CPU bytes). It then prints the streamed answers, each with its latency
+and retrieval-receipt summary (archived units retrieved per layer, retrieval time), and a final
+memory and latency summary (`--json PATH` saves it). `lore-omni info` prints the package and torch
+versions and the CUDA device.
+
+### 3. Python WebSocket SDK
 
 ```python
-from lore_omni import KVGeometry, MemoryConfig, PageKV, StreamingKVMemory
+from lore_omni.client import LoReWebSocketClient
 
-geometry = KVGeometry(num_layers=36, num_kv_heads=8, head_dim=128, max_page_tokens=94)  # Qwen3-VL-4B
-memory = StreamingKVMemory(geometry, MemoryConfig(policy="lore", window_pages=16, archive_device="cpu"))
-
-for keys, values, positions in stream:            # pre-RoPE (L, H_kv, P, d); positions (3, P) or (P,)
-    memory.append(PageKV(keys, values, positions))
-
-session = memory.retrieval()                      # one per question
-for layer, queries in enumerate(question_queries):  # pre-RoPE (H_q, n, d)
-    selected = session.retrieve(layer, queries).page_ids
-    context = memory.attention_context(layer, selected)  # sink + retrieved + window, with position ids
-
-print(memory.ledger().as_dict())                  # exact physical bytes per category / device
+async with await LoReWebSocketClient.connect("ws://127.0.0.1:8000", policy="lore", window_pages=12) as client:
+    for rgb, pts in frames:                       # uint8 RGB arrays, PIL images or JPEG/PNG bytes
+        ack = await client.send_frame(rgb, pts_ms=pts * 1e3)   # num_pages, segments, compression_ratio, ...
+    answer = client.query("What is the hand reaching for?", max_tokens=32)
+    async for delta in answer:
+        print(delta, end="", flush=True)
+    print((await answer)["receipt"]["retrieval_ms"])
+    stats = await client.close()                  # session.done statistics
 ```
 
-Policies behind one interface (for apples-to-apples ablations):
-
-| policy          | GPU window | archive                                             | retrieval                      |
-|-----------------|------------|-----------------------------------------------------|--------------------------------|
-| `lore`          | exact      | shot-shared low-rank (`B_S`, `Z_t`, sparse `O_t`)   | calibrated patch-level (Eq. 8) |
-| `exact_archive` | exact      | uncompressed offload                                | ReKV mean key                  |
-| `window_only`   | exact      | none (evicted history dropped)                      | —                              |
-
-## Package layout (`src/lore_omni/`)
-
-| module            | responsibility                                                                         |
-|-------------------|----------------------------------------------------------------------------------------|
-| `config.py`       | `KVGeometry` and frozen configs (codec, segmentation, retrieval, memory)               |
-| `pages.py`        | value types: `PageKV` (input), `KVBlock` (attention-ready output), `PageBatch`         |
-| `linalg.py`       | FP64 QR / SVD with cuSOLVER `gesvda` and a CPU LAPACK fallback (never CUDA `gesvd`)    |
-| `segmentation.py` | `SegmentSpectrum` (`R_S` sufficient statistic) and Ky Fan `s_ex` / `Δ_t` scoring       |
-| `codec.py`        | basis fit, projection + key outlier residual, reconstruction, retrieval statistics     |
-| `retrieval.py`    | vectorized calibrated / mean-key scoring, deep-layer EMA, budgeted top-k selection     |
-| `window.py`       | sink and the fixed-slot GPU window pool (pages are borrowed slot views)                |
-| `storage.py`      | append-only, block-allocated, layer-major archive arena                                |
-| `archive.py`      | `LoReArchive`, `ExactArchive`, `NullArchive` and the deferred-encoding lifecycle       |
-| `ledger.py`       | storage-deduplicated physical byte accounting                                          |
-| `memory.py`       | `StreamingKVMemory`: orchestrates sink, window and archive                             |
-
-Lifecycle under `lore`: a page joins the open segment while it sits in the window (zero archive
-bytes, no second raw copy). A segment is sealed at a subspace jump or right before the window would
-evict one of its pages; a sealed segment's FP64 `R_S` waits on the archive device, its shared bases
-are fitted from `R_S` on its first eviction, after which `R_S` is released and each evicted page is
-projected straight from its window slot into the archive.
-
-## Serving with vLLM-Omni (`lore_omni.serving`)
+### 4. Embedded engine (no server)
 
 ```python
 from lore_omni.serving.engine import LoReOmniEngine
 from lore_omni.serving.protocol import SessionSpec
 
 engine = await LoReOmniEngine.create("Qwen/Qwen3-VL-4B-Instruct", gpu_memory_utilization=0.45)
-session = await engine.open_session(SessionSpec(policy="lore", window_pages=12))
-for rgb, pts in decoded_frames:                 # uint8 (H, W, 3), decoded presentation time in seconds
-    await session.push_frame(rgb, pts)          # every second frame commits one 2-frame unit
+session = await engine.open_session(SessionSpec(policy="lore", window_pages=12, max_page_tokens=96))
+for rgb, pts in decoded_frames:                   # uint8 (H, W, 3), presentation time in seconds
+    await session.push_frame(rgb, pts)            # every second frame commits one 2-frame unit
 answer = session.ask("What is the hand reaching for?")
-async for delta in answer:                      # streaming text
+async for delta in answer:                        # streaming text
     print(delta, end="")
-result = await answer                           # .text, .token_ids, .receipt (per-layer page ids, timings)
+result = await answer                             # .text, .token_ids, .receipt (per-layer page ids, timings)
 print(await session.stats(), await session.ledger())
 await session.close()
 ```
 
 `engine.generate(prompt, sampling_params)` serves ordinary requests exactly as a stock engine does.
 
-### Extension seams
+The streaming KV memory also works without vLLM: `StreamingKVMemory`, with `append`, `retrieval`,
+`attention_context` and `ledger`, is importable from `lore_omni` and needs only torch.
 
-| seam (public vLLM / vLLM-Omni extension point) | LoRe component |
-|---|---|
-| `vllm.general_plugins` entry point | `lore_omni.plugin.register` adds the Qwen3-VL / Qwen2.5-VL single-stage `LLM_AR` pipelines to `OMNI_PIPELINES` (nothing is patched) |
-| engine argument `worker_cls` | `serving.worker.LoReARWorker(GPUARWorker)`: sets `model_runner_cls`, exposes `lore_*` RPC methods |
-| `GPUARWorker.model_runner_cls` | `serving.runner.LoReARModelRunner(OmniARModelRunner)` overrides `load_model`, `add_requests`, `finish_requests`, `_call_model` |
-| decoder `self_attn.rotary_emb` / `self_attn.attn` | `serving.attention.LoReRotary` / `LoReAttention` wrappers (composition, as vLLM's LoRA layers) |
-| `SamplingParams.extra_args["lore"]` | per-request tag `{session_id, op, op_id}` (`serving.protocol`) |
-| `AsyncOmni.collective_rpc(..., stage_ids=[0])` | `lore_create_session`, `lore_close_session`, `lore_session_stats`, `lore_receipt`, `lore_runtime_stats` |
+## How it works
 
-Each streaming operation is an ordinary vLLM request: vLLM tokenizes it, runs the vision encoder
-(ViT + deepstack), computes request-local M-RoPE positions and schedules it. In the eager forward
-the rotary wrapper records the pre-RoPE `q`/`k` of tagged rows (adding the session's global
-`position_end`), stock paged attention runs for every row, and the attention wrapper overwrites the
-tagged rows with LoRe attention (vLLM's own `rotary_emb.forward_native` re-embeds stored keys):
+Each streaming operation is an ordinary vLLM request tagged with
+`SamplingParams.extra_args["lore"]`:
 
-| op | prompt | attends | effect |
+| op | prompt | what the worker does |
+|---|---|---|
+| `prefix` | the chat prefix | commits it as the exact sink |
+| `ingest` | one 2-frame unit | attends `[sink, window, unit]` and commits the unit as one page; the archive segments the stream and encodes evicted units |
+| `query` | the question | for **each layer `l`**, retrieves archived units using layer `l`'s own pre-RoPE queries, reconstructs them, re-embeds their native 3-D M-RoPE coordinates with vLLM's rotary module, attends `[sink, retrieved_l, window, question]` and decodes from a fork-local answer cache. Memory is never modified |
+
+vLLM still schedules, tokenizes, runs the vision encoder, computes M-RoPE positions, samples and
+detokenizes.
+
+LoRe enters through six public seams:
+
+| # | vLLM / vLLM-Omni extension point | LoRe component |
+|---|---|---|
+| 1 | `vllm.general_plugins` entry point | `lore_omni.plugin:register` adds the Qwen3-VL / Qwen2.5-VL `LLM_AR` pipelines |
+| 2 | engine argument `worker_cls` | `serving.worker.LoReARWorker(GPUARWorker)` |
+| 3 | `GPUARWorker.model_runner_cls` | `serving.runner.LoReARModelRunner(OmniARModelRunner)`: `load_model`, `add_requests`, `finish_requests`, `_call_model` |
+| 4 | decoder `self_attn.rotary_emb` / `self_attn.attn` | `serving.attention.LoReRotary` / `LoReAttention` composition wrappers |
+| 5 | `SamplingParams.extra_args["lore"]` | per-request tag `{session_id, op, op_id}` |
+| 6 | `AsyncOmni.collective_rpc(..., stage_ids=[0])` | `lore_create_session`, `lore_close_session`, `lore_session_stats`, `lore_session_summary`, `lore_receipt`, `lore_runtime_stats` |
+
+**→ [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** covers the rest:
+
+* why a KV connector or prefix caching cannot implement LoRe;
+* the end-to-end process diagram;
+* a tensor-level trace of `prefix`, `ingest` and `query`;
+* a paper-to-code traceability table;
+* the engineering invariants: the fixed-slot window and deferred encoding, the layer-major arena,
+  the `gesvda` policy, the global M-RoPE clock, and engine safety on close.
+
+### Memory policies
+
+Three policies sit behind one interface, for apples-to-apples ablations:
+
+| policy | GPU window | archive | retrieval |
 |---|---|---|---|
-| `prefix` | chat prefix, `max_tokens=1` | causal self | `memory.set_sink` |
-| `ingest` | one 2-frame unit (Qwen3-VL: `<t seconds>` text folded in), `max_tokens=1` | `[sink, window, unit]` | `memory.append`, `position_end` advances |
-| `query` | optional provisional odd frame + question | `[sink, retrieved_l, window, (provisional), question]`, per-layer retrieval from layer `l`'s pre-RoPE queries | fork: bounded `answer_kv` for decoding, freed in `finish_requests`; receipt recorded; memory and clock untouched |
+| `lore` | exact | shot-shared low-rank (`B_S`, `Z_t`, sparse key residual `O_t`) | calibrated patch-level (Eq. 8), deep-layer EMA |
+| `exact_archive` | exact | uncompressed offload | ReKV mean key |
+| `window_only` | exact | none (evicted history is dropped) | (none) |
 
-Untagged requests, dummy / profiling runs and forwards without LoRe rows pass straight through
-(one attribute check per layer). LoRe needs `enforce_eager=True`, unchunked prefill and no prefix
-caching (`serving.engine.lore_engine_args`); otherwise the runtime disables itself and the model is
-left untouched.
+### Requirements and scope
 
-| module | responsibility |
-|---|---|
-| `serving/protocol.py` | request tag, `LoReOp`, serializable `SessionSpec` |
-| `serving/pipelines.py` | vLLM-Omni pipeline topologies for Qwen3-VL / Qwen2.5-VL |
-| `serving/worker.py`, `serving/runner.py` | worker + model runner hooks |
-| `serving/attention.py` | the two decoder-layer wrappers and their installation |
-| `serving/runtime.py` | sessions, global M-RoPE clock, tagged requests, per-forward row map |
-| `serving/ops.py` | `SinkWrite`, `PageWrite`, `QueryFork` (attention, staging, answer cache, receipts) |
-| `serving/video.py`, `serving/engine.py` | frame pairing, PTS clock, chat-template cuts; async client API |
-| `serving/frames.py` | wire-frame decoding and page-budget fitting |
-| `serving/stream.py` | `WS /v1/video/chat/stream` handler, session registry |
-| `serving/app.py` | FastAPI app: lifespan, HTTP routes, OpenAI chat completions |
-| `client.py`, `demo.py`, `cli.py` | WebSocket client SDK, `lore-omni demo`, the `lore-omni` CLI |
+* Qwen3-VL or Qwen2.5-VL, on one GPU (TP = PP = 1).
+* The LoRe engine runs with `enforce_eager=True`, unchunked prefill and no prefix caching
+  (`serving.engine.lore_engine_args`). If these do not hold, or `VLLM_BATCH_INVARIANT` is set, the
+  runtime disables itself, leaves the model untouched, and `LoReOmniEngine.create` refuses to start.
 
-### Verified results (RTX 4080 32 GB, `vllm==0.34.0`, `vllm-omni==0.34.0`, Qwen3-VL-4B-Instruct)
-
-StreamingBench real-time `sample_203`, 5 questions, frames decoded at 0.5 FPS with their actual
-PTS (longest edge 384), greedy, 16 tokens, page slots of 96 tokens:
-
-| memory | answers (truth `ADCAA`) | archive (23 archived units) | ingest, 35 units |
-|---|---|---|---|
-| `lore` K8/V16, window 12 | `CACBA` | 52.3 MiB (5.74x vs raw bf16 KV, 6.09x vs `exact_archive`) | 10.6 s |
-| `lore` K8/V16, window 8 | `CACBA` | 62.2 MiB (5.68x vs raw) | 10.3 s |
-| `exact_archive`, window 12 | `CACBA` | 318.6 MiB | 2.1 s |
-| `window_only`, window 12 | `CACBA` | 0 | 1.8 s |
-
-`CACBA` is the answer row the paper reports for Qwen3-VL-4B (native and LoRe). The `lore` run segments
-the stream into 4 shots (35 segmentation events) and every question's receipt names the archived
-units retrieved at each of the 36 layers. Qwen2.5-VL-7B streams the same video through the same
-worker (Q1–Q3, window 8, archived retrievals at every layer; answers `CCC`, truth `ADC` — a smoke
-test of the integration, not an accuracy comparison: the paper's Qwen2.5 run used a 4096-token
-native window and a different resize).
-
-Untagged requests on the LoRe engine are bit-identical (tokens and logprobs) to a stock engine.
-When co-batched with LoRe requests they agree with it up to vLLM's batch-composition noise; stock
-vLLM is not batch invariant, and its `VLLM_BATCH_INVARIANT` mode overrides FP64 matmul, so LoRe
-disables itself under that mode. The seam itself never writes a stock row (`test_serving_runtime`).
-
-Archives store units in fixed slots of `SessionSpec.max_page_tokens`: size it to the model's unit
-(96 for Qwen3-VL at 216x384; the 128 default pads ~92-token units, giving 4.49x vs raw bytes instead of 5.74x).
-
-## Streaming video server (`lore-omni serve`)
-
-One process owns one `LoReOmniEngine` (stock `AsyncOmni` + the LoRe worker) and serves:
-
-| route | |
-|---|---|
-| `WS /v1/video/chat/stream` | vLLM-Omni's streaming video protocol, frames committed to a LoRe session |
-| `POST /v1/chat/completions` | OpenAI chat completions (text, base64 `data:` images, SSE streaming) on the stock, untagged path, co-scheduled with the sessions |
-| `GET /health`, `GET /v1/models` | liveness, model, LoRe runtime status (enabled, sessions, active requests / queries, answer-cache bytes) |
-| `GET /v1/lore/sessions` | live sessions (frames, units, queries, memory summary) and the worker runtime summary |
-| `GET /v1/lore/sessions/{id}/stats` | worker `MemoryLedger`, segmentation trace counts, segments, write latency, server counters |
-| `DELETE /v1/lore/sessions/{id}` | force-close a session; its WebSocket gets an `error` and is closed |
-
-The app is plain FastAPI over the engine's public client API, not a fork of vLLM-Omni's
-`api_server` (whose state setup is private and pipeline-specific). `serve` flags set engine arguments
-(`--max-model-len`, `--gpu-memory-utilization`, `--engine-arg KEY=VALUE`) and per-session defaults
-(`--default-policy`, `--window-pages`, `--max-page-tokens`, ranks, thresholds, `--top-k`, `--resize-max-edge`).
-
-### WebSocket protocol
+## Repository map
 
 ```text
-client -> {"type": "session.config", "policy": "lore", "window_pages": 12, "max_page_tokens": 96, "resize_max_edge": 384}
-server <- {"type": "session.ready", "session_id": "...", "spec": {...}, "frame": {"alignment": 32, ...}, "ignored_fields": []}
-client -> {"type": "video.frame", "data": "<base64 JPEG/PNG>", "frame_id": "f7", "pts_ms": 14000}
-server <- {"type": "video.frame.ack", "frame_id": "f7", "committed_unit": true, "num_pages": 4, "segments": 1,
-           "compression_ratio": 5.2, "gpu_bytes": ..., "cpu_bytes": ..., "frame_size": [224, 384], "ingest_ms": 210}
-client -> {"type": "video.query", "text": "...", "max_tokens": 64, "query_id": "q1"}
-server <- {"type": "response.start", "op_id": "query-9", "query_id": "q1"}
-server <- {"type": "response.text.delta", "op_id": "query-9", "query_id": "q1", "delta": "..."}
-server <- {"type": "response.text.done", "status": "completed", "text": "...", "receipt": {...}, "latency_s": ..., "first_token_s": ...}
-client -> {"type": "video.done"}
-server <- {"type": "session.done", "stats": {...}}
+src/lore_omni/                 the LoRe streaming KV memory (torch only; no vLLM import)
+  config.py                    KVGeometry and frozen configs (codec, segmentation, retrieval, memory)
+  pages.py                     PageKV (input), KVBlock (attention-ready), PageBatch
+  linalg.py                    FP64 QR / SVD: cuSOLVER gesvda + CPU LAPACK fallback, never CUDA gesvd
+  segmentation.py              SegmentSpectrum (R_S), Ky Fan excess distortion and marginal drift
+  codec.py                     basis fit, projection + key residual, reconstruction, retrieval statistics
+  retrieval.py                 vectorized calibrated / mean-key scoring, deep-layer EMA, budgeted top-k
+  window.py                    attention sink and the fixed-slot GPU window pool
+  storage.py                   append-only, block-allocated, layer-major PageArena
+  archive.py                   LoReArchive / ExactArchive / NullArchive, deferred encoding
+  ledger.py                    storage-deduplicated physical byte accounting
+  memory.py                    StreamingKVMemory: sink + window + archive
+  plugin.py                    vllm.general_plugins entry point
+  serving/
+    protocol.py                LoReOp, LoReRequest (the extra_args tag), SessionSpec
+    pipelines.py               vLLM-Omni pipeline topologies for Qwen3-VL / Qwen2.5-VL
+    worker.py, runner.py       LoReARWorker and LoReARModelRunner hooks
+    attention.py               LoReRotary / LoReAttention and their installation
+    runtime.py                 LoReRuntime: sessions, global M-RoPE clock, per-forward row map
+    ops.py                     SinkWrite, PageWrite, QueryFork, AnswerKV
+    engine.py, video.py        LoReOmniEngine / LoReVideoSession; frame pairing, PTS clock, prompts
+    frames.py                  wire-frame decoding and page-budget fitting
+    stream.py, app.py          WS /v1/video/chat/stream handler; FastAPI app and HTTP routes
+  client.py, demo.py, cli.py   WebSocket SDK, lore-omni demo, the lore-omni CLI
+benchmarks/                    Stage-4 comparative suite (run_all.sh, bench_endurance.py,
+                               bench_streamingbench.py, common.py, plot_results.py)
+  results/                     BENCHMARK_REPORT.md, raw JSON, tables.md, summary.json, figures
+tests/                         GPU test suite (see below)
+docs/ARCHITECTURE.md           how LoRe extends vLLM / vLLM-Omni, in depth
 ```
 
-* `session.config` takes every `SessionSpec` field plus `resize_max_edge` and a default `max_tokens`;
-  vLLM-Omni's frame-buffer fields (`num_frames`, `max_frames`, EVS, ...) are accepted, ignored and listed in
-  `ignored_fields`; anything else is rejected.
-* Frames are decoded off the event loop and fitted to the session's page: the largest aspect-preserving
-  size on the model's vision grid (32 px for Qwen3-VL, 28 px for Qwen2.5-VL) whose unit fits
-  `max_page_tokens` (12 tokens are reserved for the vision markers and the Qwen3-VL timestamp), so any
-  camera resolution works and the worker never sees an oversized unit. `pts_ms` defaults to the
-  server's arrival clock.
-* Every frame is acknowledged; the memory figures come from a constant-size worker RPC issued only
-  when a unit is committed. Bad frames, bad queries and unknown messages get an `error` (with
-  `frame_id` / `query_id`) and the session goes on.
-* Questions are forks (memory is untouched) and stream while frames keep arriving; a new
-  `video.query` interrupts the active one (`status: "interrupted"`), as in vLLM-Omni.
-* However a session ends (`video.done`, disconnect, idle timeout, `DELETE`, shutdown, error), the
-  active question is aborted, an in-flight write is aborted or completed, and only then is the session
-  closed on the worker — a tagged request can never reach a closed session.
+## Testing
 
-### Python client
-
-```python
-from lore_omni.client import LoReWebSocketClient
-
-async with await LoReWebSocketClient.connect("ws://127.0.0.1:8000", policy="lore", window_pages=12) as client:
-    for rgb, pts in frames:                                 # uint8 RGB arrays, PIL images or JPEG/PNG bytes
-        ack = await client.send_frame(rgb, pts_ms=pts * 1e3)
-    answer = client.query("What is the hand reaching for?", max_tokens=32)
-    async for delta in answer:
-        print(delta, end="", flush=True)
-    print((await answer)["receipt"]["retrieval_ms"])
-    stats = await client.close()                            # session.done statistics
-```
-
-The client needs only `websockets` and Pillow (`pip install -e ".[client]"`).
-
-### Verified live (RTX 4080, Qwen3-VL-4B-Instruct, `tests/test_server_live.py`)
-
-`lore-omni serve` on an ephemeral port: `/health`, a stock chat completion (no LoRe forward),
-`sample_203` streamed at 0.5 FPS over the WebSocket with `window_pages=4` (38 frames -> 19 units of
-224x384, 15 archived in 5 segments, 37.6 MiB archive at 5.21x vs raw bf16 KV, 7.9 s to ingest) with a
-chat completion served mid-stream, three streamed answers with 36-layer receipts (`CDC`, truth `ADC`,
-first token 0.11 s), live `/stats`, a clean close to 0 sessions and 0 answer-cache bytes, a session
-abandoned mid-answer and one force-closed by `DELETE` (both released), `lore-omni demo` end to end, and
-a graceful Ctrl-C shutdown (exit 0).
-
-## Tests
+Every test needs a CUDA GPU; without one, the suite is skipped.
 
 ```bash
-pytest -v   # requires a CUDA GPU; model-backed tests also need Qwen3-VL-4B / sample_203 (see tests/streamingbench.py)
+pip install -e ".[serve,dev]"
+
+# fast suite: memory engine, runtime seam, client, server over a fake Stage-0 engine (under a minute)
+pytest tests --ignore=tests/test_serving_qwen3_vl.py --ignore=tests/test_serving_qwen2_5_vl.py \
+             --ignore=tests/test_server_live.py
+
+# full suite: also loads real Qwen3-VL-4B / Qwen2.5-VL-7B engines and a live `lore-omni serve`
+pytest -v
 ```
 
-`tests/test_server.py` drives the server, client SDK and CLI over a fake Stage-0 engine (seconds);
-`tests/test_server_live.py` spawns the real `lore-omni serve`.
+The model-backed tests expect local checkpoints and a StreamingBench sample (see
+`tests/streamingbench.py`). GPU micro-benchmarks (ingest, scoring, reconstruction, compression) are
+printed in the pytest terminal summary.
 
-GPU micro-benchmarks (ingestion, scoring, reconstruction latency, compression) are printed in the
-pytest terminal summary.
+To reproduce the benchmarks (about 60 min on the RTX 4080), run
+`VENV=<venv> bash benchmarks/run_all.sh all`. The per-benchmark commands are in the
+[report](benchmarks/results/BENCHMARK_REPORT.md#reproduction).
+
+## Citation and license
+
+If you use this code, please cite the LoRe paper and this repository:
+
+```bibtex
+@software{vllm_omni_lore,
+  title   = {vLLM-Omni-LoRe: LoRe low-rank KV cache compression and retrieval, natively integrated into vLLM-Omni},
+  version = {0.1.0},
+  year    = {2026},
+  note    = {Built on vllm==0.34.0 and vllm-omni==0.34.0}
+}
+```
+
+Licensed under the [Apache License 2.0](LICENSE).
